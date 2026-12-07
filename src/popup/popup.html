@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TypeLens</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="head">
+        <div class="logo">
+          <span class="logo-mark" aria-hidden="true">T</span>
+          <div class="logo-copy">
+            <h1>TypeLens</h1>
+            <p>Typography inspector</p>
+          </div>
+        </div>
+        <span class="version">v2.0</span>
+      </header>
+
+      <button id="toggle" class="toggle" type="button" role="switch" aria-checked="false">
+        <span class="toggle-info">
+          <span class="toggle-title"><span id="stateDot" class="dot" aria-hidden="true"></span> Inspector</span>
+          <span class="toggle-sub" id="stateText">Off</span>
+        </span>
+        <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+      </button>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Copy format</span>
+          <span class="card-hint">default export</span>
+        </div>
+        <div class="formats" role="group" aria-label="Copy format">
+          <button class="fmt" data-format="css" type="button" aria-pressed="true">
+            <span class="fmt-name">CSS</span>
+            <span class="fmt-desc">properties</span>
+          </button>
+          <button class="fmt" data-format="tailwind" type="button" aria-pressed="false">
+            <span class="fmt-name">Tailwind</span>
+            <span class="fmt-desc">utilities</span>
+          </button>
+          <button class="fmt" data-format="js" type="button" aria-pressed="false">
+            <span class="fmt-name">JS</span>
+            <span class="fmt-desc">object</span>
+          </button>
+        </div>
+      </section>
+
+      <ul class="tips">
+        <li><span class="keys"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd></span><span class="txt">toggle inspector</span></li>
+        <li><span class="keys"><kbd>F</kbd></span><span class="txt">pin / freeze selection</span></li>
+        <li><span class="keys"><kbd>C</kbd></span><span class="txt">copy current format</span></li>
+        <li><span class="keys"><kbd>Esc</kbd></span><span class="txt">stop inspecting</span></li>
+      </ul>
+
+      <footer class="foot">
+        <a href="https://github.com/Faizan-khan144/typens" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <span>by Faizan Khan</span>
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

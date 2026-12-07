@@ -1,0 +1,33 @@
+{
+  "name": "typens",
+  "version": "2.0.0",
+  "private": true,
+  "description": "TypeLens — hover any text to inspect its typography, check WCAG contrast, and copy it as CSS, Tailwind or JS. A zero-runtime-dependency Manifest V3 extension in TypeScript.",
+  "scripts": {
+    "icons": "node scripts/make-icons.js",
+    "prebuild": "node scripts/make-icons.js",
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "node scripts/e2e-test.mjs",
+    "screenshot": "node scripts/screenshot.mjs"
+  },
+  "keywords": [
+    "chrome-extension",
+    "manifest-v3",
+    "typography",
+    "font-inspector",
+    "css",
+    "design-tools",
+    "developer-tools",
+    "typescript"
+  ],
+  "author": "Muhammad Faizan Khan",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2"
+  }
+}
