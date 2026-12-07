@@ -1,9 +1,10 @@
 /**
- * TypeLens — end-to-end test (v2)
+ * TypeLens — end-to-end test (v3)
  *
  * Launches real Chrome/Edge with the built extension, serves a small styled
- * page, then drives mouse/keyboard to verify: typography reading, WCAG
- * contrast, CSS/Tailwind/JS copy, pin/freeze, Esc, and the popup.
+ * page, then drives mouse/keyboard to verify: typography reading, live
+ * specimen preview, WCAG contrast, CSS/Tailwind/JS copy, pin/freeze, Esc and
+ * the popup.
  *
  *   node scripts/e2e-test.mjs
  */
@@ -69,16 +70,25 @@ function readPanel(page) {
   return page.evaluate(() => {
     const sr = document.getElementById('typens-root').shadowRoot;
     const text = (sel) => sr.querySelector(sel)?.textContent ?? null;
+    const specimen = sr.querySelector('.tl-specimen-text');
+    const specimenStyle = specimen ? getComputedStyle(specimen) : null;
+    const fill = sr.querySelector('.tl-meter i');
     return {
+      tag: text('.tl-tag'),
       family: text('.tl-family'),
       meta: text('.tl-meta'),
       size: text('[data-k="size"]'),
-      weight: text('[data-k="weight"]'),
       line: text('[data-k="line"]'),
       tracking: text('[data-k="tracking"]'),
       color: text('[data-k="color"]'),
       contrast: text('[data-k="contrast"]'),
       contrastTone: sr.querySelector('[data-k="contrast"]')?.getAttribute('data-tone'),
+      meterWidth: fill?.style.width ?? null,
+      specimenFamily: specimenStyle?.fontFamily ?? null,
+      specimenSize: specimenStyle?.fontSize ?? null,
+      specimenColor: specimenStyle?.color ?? null,
+      specimenBg: specimenStyle?.backgroundColor ?? null,
+      pinned: Boolean(sr.querySelector('.tl-state.is-on')),
       highlight: sr.querySelector('.tl-highlight').style.opacity,
       copyLabel: text('.tl-copy-label'),
       activeFormat: sr.querySelector('.tl-seg.is-active')?.getAttribute('data-format'),
@@ -103,6 +113,9 @@ async function hover(page, selector) {
   await sleep(60);
   return box;
 }
+
+const readClipboard = (page) =>
+  page.evaluate(() => navigator.clipboard.readText().catch((e) => `ERR:${e.message}`));
 
 async function run() {
   if (!existsSync(path.join(dist, 'manifest.json'))) {
@@ -161,9 +174,10 @@ async function run() {
   };
 
   check('Extension service worker registered', true, extId);
-  await browser.defaultBrowserContext().overridePermissions(origin, ['clipboard-read', 'clipboard-write']);
+  await browser
+    .defaultBrowserContext()
+    .overridePermissions(origin, ['clipboard-read', 'clipboard-write']);
 
-  // Enable + reset format.
   let sw = await getWorker();
   await sw.evaluate(() => chrome.storage.local.set({ typensEnabled: true, typensFormat: 'css' }));
 
@@ -176,15 +190,26 @@ async function run() {
   check('Panel opens on hover', true);
 
   let p = await readPanel(page);
+  check('Reads element tag (h1)', p.tag === 'h1', String(p.tag));
   check('Reads font family (Georgia)', p.family === 'Georgia', String(p.family));
-  check('Reads meta (h1 · 24px)', p.meta === 'h1 · 24px', String(p.meta));
+  check('Shows weight name (Bold)', p.meta === 'Bold', String(p.meta));
   check('Reads font size (24px)', p.size === '24px', String(p.size));
-  check('Maps weight name (Bold)', p.weight === 'Bold', String(p.weight));
   check('Reads line-height (30px · 1.25)', p.line === '30px · 1.25', String(p.line));
   check('Reads tracking (1px)', p.tracking === '1px', String(p.tracking));
   check('Converts colour to hex (#141e28)', p.color === '#141e28', String(p.color));
   check('Shows element highlight', p.highlight === '1', String(p.highlight));
-  check('Shows WCAG contrast badge', /:\d/.test(String(p.contrast)) && ['pass', 'ok', 'fail'].includes(p.contrastTone), String(p.contrast));
+
+  check('Specimen uses the inspected font', /Georgia/.test(String(p.specimenFamily)), String(p.specimenFamily));
+  check('Specimen uses the inspected size', p.specimenSize === '24px', String(p.specimenSize));
+  check('Specimen uses the inspected colour', p.specimenColor === 'rgb(20, 30, 40)', String(p.specimenColor));
+  check('Specimen paints the effective background', p.specimenBg === 'rgb(255, 255, 255)', String(p.specimenBg));
+
+  check(
+    'Shows WCAG contrast badge',
+    /:\d/.test(String(p.contrast)) && ['pass', 'ok', 'fail'].includes(p.contrastTone),
+    String(p.contrast),
+  );
+  check('Contrast meter has a width', /\d/.test(String(p.meterWidth)), String(p.meterWidth));
 
   // Default CSS copy by clicking the element.
   await page.mouse.click(box.x, box.y);
@@ -192,44 +217,49 @@ async function run() {
     () => document.getElementById('typens-root')?.shadowRoot?.querySelector('.tl-toast')?.classList.contains('show'),
     { timeout: 4000 },
   );
-  let toast = await page.evaluate(() => document.getElementById('typens-root').shadowRoot.querySelector('.tl-toast')?.textContent ?? '');
+  const toast = await page.evaluate(
+    () => document.getElementById('typens-root').shadowRoot.querySelector('.tl-toast')?.textContent ?? '',
+  );
   check('Click copies CSS + shows toast', /Copied CSS/.test(toast), toast);
-  let clip = await page.evaluate(() => navigator.clipboard.readText().catch((e) => `ERR:${e.message}`));
+  let clip = await readClipboard(page);
   check('Clipboard holds CSS', /font-family:\s*Georgia/.test(clip), clip.split('\n')[0]);
 
-  // Switch to Tailwind via the panel and copy.
+  // Tailwind.
   await shadowAction(page, '[data-format="tailwind"]');
   await sleep(80);
   p = await readPanel(page);
-  check('Format switches to Tailwind', p.activeFormat === 'tailwind' && /Tailwind/.test(String(p.copyLabel)), `${p.activeFormat} / ${p.copyLabel}`);
+  check(
+    'Format switches to Tailwind',
+    p.activeFormat === 'tailwind' && /Tailwind/.test(String(p.copyLabel)),
+    `${p.activeFormat} / ${p.copyLabel}`,
+  );
   await shadowAction(page, '[data-act="copy"]');
   await sleep(120);
-  clip = await page.evaluate(() => navigator.clipboard.readText().catch((e) => `ERR:${e.message}`));
+  clip = await readClipboard(page);
   check('Copies Tailwind utilities', /text-\[24px\]/.test(clip) && /font-bold/.test(clip), clip);
 
-  // Switch to JS via keyboard.
+  // JS via keyboard.
   await page.keyboard.press('3');
   await sleep(80);
   p = await readPanel(page);
-  check('Keyboard 1-3 switches format (JS)', p.activeFormat === 'js', String(p.activeFormat));
+  check('Keyboard 1–3 switches format (JS)', p.activeFormat === 'js', String(p.activeFormat));
   await shadowAction(page, '[data-act="copy"]');
   await sleep(120);
-  clip = await page.evaluate(() => navigator.clipboard.readText().catch((e) => `ERR:${e.message}`));
+  clip = await readClipboard(page);
   check('Copies JS object', /fontFamily:\s*"Georgia, serif"/.test(clip), clip.split('\n')[0]);
 
-  // Pin, hover elsewhere, verify it stays.
+  // Pin / freeze.
   await page.keyboard.press('f');
   await sleep(80);
-  const pinnedLabel = await page.evaluate(() => document.getElementById('typens-root').shadowRoot.querySelector('.tl-pin-label')?.textContent);
-  check('Pin activates', pinnedLabel === 'Pinned', String(pinnedLabel));
-  await hover(page, '#target'); // re-hover to ensure panel visible after pin
+  p = await readPanel(page);
+  check('Pin activates', p.pinned, String(p.pinned));
+  await hover(page, '#target');
   await page.mouse.move(10, 10, { steps: 4 });
   await page.mouse.move(60, 60, { steps: 4 });
   await sleep(150);
   p = await readPanel(page);
   check('Pinned panel keeps selection while hovering away', p.family === 'Georgia', String(p.family));
 
-  // Unpin and confirm selection follows the cursor again.
   await page.keyboard.press('f');
   await sleep(80);
   await hover(page, '#other');
@@ -238,22 +268,34 @@ async function run() {
 
   // Esc turns it off.
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.getElementById('typens-root')?.style.display === 'none', { timeout: 4000 });
+  await page.waitForFunction(
+    () => document.getElementById('typens-root')?.style.display === 'none',
+    { timeout: 4000 },
+  );
   check('Esc turns the inspector off', true);
 
-  // Popup reflects and toggles state + format.
+  // Popup.
   const popup = await browser.newPage();
   await popup.goto(`chrome-extension://${extId}/popup/popup.html`, { waitUntil: 'load' });
   const offBefore = await popup.$eval('#toggle', (el) => el.getAttribute('aria-checked'));
   await popup.click('#toggle');
   const onAfter = await popup.$eval('#toggle', (el) => el.getAttribute('aria-checked'));
-  await popup.click('[data-format="css"]');
-  await sleep(200);
-  sw = await getWorker();
-  const stored = await sw.evaluate(() => chrome.storage.local.get(['typensEnabled', 'typensFormat']));
   check('Popup renders off state after Esc', offBefore === 'false', `before=${offBefore}`);
   check('Popup toggles inspector on', onAfter === 'true', `after=${onAfter}`);
-  check('Popup selection persists format', stored.typensEnabled === true && stored.typensFormat === 'css', JSON.stringify(stored));
+
+  await popup.click('[data-format="tailwind"]');
+  const tailwindDesc = await popup.$eval('#formatDesc', (el) => el.textContent.trim());
+  await popup.click('[data-format="css"]');
+  await sleep(200);
+  check('Popup explains the selected format', /utility classes/i.test(tailwindDesc), tailwindDesc);
+
+  sw = await getWorker();
+  const stored = await sw.evaluate(() => chrome.storage.local.get(['typensEnabled', 'typensFormat']));
+  check(
+    'Popup writes enable + format to storage',
+    stored.typensEnabled === true && stored.typensFormat === 'css',
+    JSON.stringify(stored),
+  );
 
   await browser.close();
   server.close();
