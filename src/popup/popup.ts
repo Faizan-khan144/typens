@@ -1,18 +1,29 @@
 /**
- * TypeLens — popup (v2)
+ * TypeLens — popup (v3)
  *
- * Flips the shared `typensEnabled` flag and switches the default copy format.
+ * Flips the shared `typensEnabled` flag and picks the default copy format.
  * The content script and background worker react to the same storage keys, so
- * the popup never needs to message tabs directly.
+ * the popup never messages tabs directly.
  */
 const ENABLED_KEY = 'typensEnabled';
 const FORMAT_KEY = 'typensFormat';
 
 type Format = 'css' | 'tailwind' | 'js';
 
+interface FormatCopy {
+  description: string;
+}
+
+const FORMATS: Record<Format, FormatCopy> = {
+  css: { description: 'Properties you can paste straight into a stylesheet.' },
+  tailwind: { description: 'Utility classes for the same type styles.' },
+  js: { description: 'A camelCase style object for inline styles.' },
+};
+
 const toggle = document.getElementById('toggle') as HTMLButtonElement;
 const stateText = document.getElementById('stateText') as HTMLSpanElement;
 const stateDot = document.getElementById('stateDot') as HTMLSpanElement;
+const formatDesc = document.getElementById('formatDesc') as HTMLParagraphElement;
 const formatButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-format]'),
 );
@@ -25,7 +36,7 @@ function renderToggle(isOn: boolean): void {
   toggle.setAttribute('aria-checked', String(isOn));
   toggle.classList.toggle('on', isOn);
   stateDot.classList.toggle('live', isOn);
-  stateText.textContent = isOn ? 'On — hover any text' : 'Off';
+  stateText.textContent = isOn ? 'On — hover any text' : 'Off — no overlay';
 }
 
 function renderFormat(fmt: Format): void {
@@ -34,6 +45,7 @@ function renderFormat(fmt: Format): void {
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  formatDesc.textContent = FORMATS[fmt].description;
 }
 
 async function load(): Promise<void> {
