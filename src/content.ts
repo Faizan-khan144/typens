@@ -1,9 +1,13 @@
 /**
- * TypeLens — content script (v2)
+ * TypeLens — content script (v3)
  *
  * A scoped Shadow-DOM inspector that reads the computed typography of the
  * element under the cursor and can copy it as CSS, Tailwind utilities or a
- * JS style object. Also reports WCAG contrast and supports pin / freeze.
+ * JS style object. It reports WCAG contrast, previews a live type specimen,
+ * and supports pin / freeze.
+ *
+ * Design language: "specimen" — warm ink surface, hairline rules, monospace
+ * numerals and a single vermilion signal accent. No gradients, no glass.
  */
 const HOST_ID = 'typens-root';
 const ENABLED_KEY = 'typensEnabled';
@@ -26,7 +30,9 @@ interface Typography {
   letterSpacing: string;
   textTransform: string;
   color: string;
+  bg: string;
   contrastRatio: string;
+  contrastRatioNum: number;
   contrastLevel: string;
   contrastTone: 'pass' | 'ok' | 'fail';
 }
@@ -34,272 +40,341 @@ interface Typography {
 const CSS_TEXT = `
 :host {
   all: initial;
-  --tl-bg: #0f172a;
-  --tl-panel: rgba(15, 23, 42, 0.95);
-  --tl-line: rgba(148, 163, 184, 0.16);
-  --tl-line-strong: rgba(148, 163, 184, 0.28);
-  --tl-text: #e8eef9;
-  --tl-muted: #8b98b0;
-  --tl-accent: #22d3ee;
-  --tl-accent-2: #6366f1;
-  --tl-pass: #22c55e;
-  --tl-warn: #f59e0b;
-  --tl-fail: #ef4444;
-  --tl-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-  --tl-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ink-0: #0a0a0c;
+  --ink-1: #101014;
+  --ink-2: #17171c;
+  --paper: #f5f2ec;
+  --muted: #97928a;
+  --rule: rgba(245, 242, 236, 0.10);
+  --rule-2: rgba(245, 242, 236, 0.18);
+  --accent: #ff6a3d;
+  --ok: #9ad18b;
+  --warn: #e6b95c;
+  --bad: #ff7a6a;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 
+/* ------------------------------------------------------------- highlight --- */
 .tl-highlight {
   position: fixed;
   left: 0;
   top: 0;
   width: 0;
   height: 0;
-  border: 2px solid var(--tl-accent);
-  border-radius: 5px;
-  background: rgba(34, 211, 238, 0.08);
-  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.35), 0 0 24px rgba(34, 211, 238, 0.22);
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  background: rgba(255, 106, 61, 0.07);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.1s linear;
   z-index: 1;
 }
 
+/* ----------------------------------------------------------------- panel --- */
 .tl-panel {
   position: fixed;
   left: 0;
   top: 0;
-  width: 300px;
-  padding: 14px;
-  border-radius: 16px;
-  background:
-    linear-gradient(180deg, rgba(30, 41, 59, 0.55), rgba(15, 23, 42, 0) 40%),
-    var(--tl-panel);
-  border: 1px solid var(--tl-line-strong);
-  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  color: var(--tl-text);
-  font-family: var(--tl-sans);
+  width: 304px;
+  overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-radius: 10px;
+  background: var(--ink-0);
+  box-shadow: 0 28px 56px -24px rgba(0, 0, 0, 0.92), 0 2px 10px rgba(0, 0, 0, 0.5);
+  color: var(--paper);
+  font-family: var(--sans);
   font-size: 12px;
   line-height: 1.4;
+  text-align: left;
   opacity: 0;
   visibility: hidden;
-  translate: 0 6px;
-  transition: opacity 0.16s ease, translate 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  translate: 0 4px;
+  transition: opacity 0.12s ease, translate 0.12s ease;
   pointer-events: auto;
   z-index: 2;
 }
 .tl-panel.is-visible { opacity: 1; visibility: visible; translate: 0 0; }
 
-.tl-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.tl-swatch {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.3);
+/* top bar */
+.tl-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule);
 }
-.tl-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.tl-mark { width: 15px; height: 15px; flex: none; display: block; }
+.tl-word {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+.tl-tag {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  padding: 1px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+.tl-spacer { flex: 1; }
+.tl-state {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.tl-state.is-on { display: inline-flex; }
+.tl-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.tl-esc {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  padding: 1px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+/* name block */
+.tl-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 10px;
+}
+.tl-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .tl-family {
-  font-size: 13.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tl-meta {
+  font-family: var(--mono);
   font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--tl-muted);
+  letter-spacing: 0.02em;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tl-pin-dot {
-  width: 7px;
-  height: 7px;
+.tl-swatch {
+  width: 16px;
+  height: 16px;
   flex: none;
-  border-radius: 50%;
-  background: var(--tl-pass);
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.9);
+  margin-top: 3px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--rule-2);
 }
 
-.tl-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: 10px;
+/* live specimen */
+.tl-specimen { padding: 0 12px; }
+.tl-specimen-text {
+  display: block;
+  height: 56px;
+  line-height: 56px;
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
-.tl-cell {
+
+/* metrics */
+.tl-rows { margin: 10px 12px 0; border-top: 1px solid var(--rule); }
+.tl-row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--tl-line);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 26px;
+  border-bottom: 1px solid var(--rule);
 }
-.tl-k {
-  font-size: 9px;
+.tl-row:last-child { border-bottom: 0; }
+.tl-row dt {
+  font-size: 9.5px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--tl-muted);
+  letter-spacing: 0.1em;
+  color: var(--muted);
 }
-.tl-v {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--tl-text);
+.tl-row dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  color: var(--paper);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.tl-mono { font-family: var(--tl-mono); font-size: 11px; letter-spacing: -0.01em; }
-
+.tl-row dd.tl-mono { font-size: 11px; }
+.tl-contrast-dd { display: flex; align-items: center; gap: 8px; }
 .tl-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-family: var(--tl-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0;
-  color: #d7fbe4;
-  background: rgba(34, 197, 94, 0.16);
-  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.4);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #0d1508;
+  background: var(--ok);
+  padding: 1px 5px;
+  border-radius: 3px;
 }
-.tl-badge[data-tone="ok"] {
-  color: #fde9c4;
-  background: rgba(245, 158, 11, 0.16);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.4);
+.tl-badge[data-tone="ok"] { background: var(--warn); color: #1a1204; }
+.tl-badge[data-tone="fail"] { background: var(--bad); color: #1a0806; }
+.tl-meter {
+  display: block;
+  width: 58px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule-2);
+  overflow: hidden;
 }
-.tl-badge[data-tone="fail"] {
-  color: #fdd5d5;
-  background: rgba(239, 68, 68, 0.16);
-  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.4);
-}
+.tl-meter i { display: block; height: 100%; width: 0; background: var(--ok); }
+.tl-meter[data-tone="ok"] i { background: var(--warn); }
+.tl-meter[data-tone="fail"] i { background: var(--bad); }
 
+/* actions */
+.tl-foot { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .tl-formats {
   display: flex;
   gap: 2px;
-  padding: 3px;
-  margin-bottom: 10px;
-  border-radius: 10px;
-  background: rgba(2, 6, 23, 0.5);
-  border: 1px solid var(--tl-line);
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--ink-1);
 }
 .tl-seg {
   flex: 1;
+  height: 24px;
   appearance: none;
   border: 0;
+  border-radius: 4px;
   background: transparent;
-  color: var(--tl-muted);
-  font: inherit;
-  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
   font-weight: 600;
-  padding: 6px 4px;
-  border-radius: 7px;
+  letter-spacing: 0.06em;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.tl-seg:hover { color: var(--tl-text); }
+.tl-seg:hover { color: var(--paper); }
 .tl-seg.is-active {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--tl-text);
-  box-shadow: inset 0 0 0 1px var(--tl-line-strong);
+  background: var(--ink-2);
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
 }
-
-.tl-actions { display: flex; gap: 7px; }
-.tl-btn {
+.tl-actions { display: flex; gap: 6px; }
+.tl-copy {
   display: inline-flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
+  height: 32px;
   appearance: none;
-  border: 1px solid var(--tl-line-strong);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--tl-text);
-  font: inherit;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #170a05;
+  font-family: var(--sans);
   font-size: 11.5px;
-  font-weight: 650;
-  padding: 0 12px;
-  border-radius: 9px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.06s ease, filter 0.14s ease;
+  transition: filter 0.12s ease;
 }
-.tl-btn:hover { background: rgba(255, 255, 255, 0.09); }
-.tl-btn:active { transform: scale(0.985); }
-.tl-btn-primary {
-  flex: 1;
-  border-color: transparent;
-  color: #06121a;
-  background: linear-gradient(135deg, var(--tl-accent-2), var(--tl-accent));
-  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.32);
+.tl-copy:hover { filter: brightness(1.08); }
+.tl-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
+  appearance: none;
+  border: 1px solid var(--rule-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
-.tl-btn-primary:hover { filter: brightness(1.06); }
-.tl-btn-ghost.is-active {
-  border-color: rgba(34, 197, 94, 0.55);
-  background: rgba(34, 197, 94, 0.12);
-  color: #b9f7cf;
+.tl-pin:hover { color: var(--paper); border-color: var(--muted); }
+.tl-pin.is-active {
+  color: var(--accent);
+  border-color: rgba(255, 106, 61, 0.55);
+  background: rgba(255, 106, 61, 0.08);
 }
-.tl-ico { width: 15px; height: 15px; flex: none; }
+.tl-ico { width: 13px; height: 13px; flex: none; }
 
 .tl-hints {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 11px;
-  padding-top: 9px;
-  border-top: 1px solid var(--tl-line);
-  font-size: 10px;
-  color: var(--tl-muted);
+  gap: 12px;
+  padding: 0 12px 11px;
+  font-size: 9.5px;
+  color: var(--muted);
 }
 .tl-hints span { display: inline-flex; align-items: center; gap: 4px; }
 kbd {
-  font-family: var(--tl-mono);
+  font-family: var(--mono);
   font-size: 9px;
+  color: var(--paper);
+  background: var(--ink-2);
+  border: 1px solid var(--rule-2);
+  border-radius: 3px;
   padding: 0 4px;
-  border-radius: 4px;
-  border: 1px solid var(--tl-line-strong);
-  border-bottom-width: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #cdd8ea;
 }
 
+.tl-copy:focus-visible,
+.tl-pin:focus-visible,
+.tl-seg:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 1px;
+}
+
+/* ----------------------------------------------------------------- toast --- */
 .tl-toast {
   position: fixed;
   left: 50%;
   bottom: 28px;
-  transform: translate(-50%, 10px);
-  padding: 9px 15px;
-  border-radius: 999px;
-  background: rgba(2, 6, 23, 0.96);
-  border: 1px solid rgba(34, 211, 238, 0.45);
-  color: #d7f7ff;
-  font-family: var(--tl-sans);
-  font-size: 11.5px;
-  font-weight: 650;
+  display: flex;
+  align-items: center;
+  padding: 8px 13px 8px 11px;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--ink-0);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
   white-space: nowrap;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 22px rgba(34, 211, 238, 0.16);
+  box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.9), 0 0 0 1px var(--rule);
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
   pointer-events: none;
   z-index: 3;
 }
 .tl-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) {
-  .tl-highlight, .tl-panel, .tl-toast, .tl-btn, .tl-seg { transition: none !important; }
+  .tl-highlight, .tl-panel, .tl-toast, .tl-copy, .tl-pin, .tl-seg { transition: none !important; }
 }
 `;
 
@@ -326,6 +401,9 @@ const WEIGHT_CLASS: Record<number, string> = {
   800: 'font-extrabold',
   900: 'font-black',
 };
+
+/** Widest size the specimen strip renders at; larger type is scaled to fit. */
+const SPECIMEN_MAX = 34;
 
 let enabled = false;
 let ready = false;
@@ -449,13 +527,15 @@ function readTypography(el: Element): Typography {
     letterSpacing: cs.letterSpacing,
     textTransform: cs.textTransform,
     color: rgbToHex(cs.color),
+    bg: rgbToHex(`rgb(${bg.r}, ${bg.g}, ${bg.b})`),
     contrastRatio: `${ratio.toFixed(2)}:1`,
+    contrastRatioNum: ratio,
     contrastLevel,
     contrastTone,
   };
 }
 
-/* ------------------------------------------------------------- output --- */
+/* --------------------------------------------------------------- output --- */
 function tailwindFamily(family: string, raw: string): string {
   const all = `${family} ${raw}`.toLowerCase();
   if (all.includes('mono') || all.includes('code')) return 'font-mono';
@@ -484,7 +564,11 @@ function buildCss(t: Typography): string {
 }
 
 function buildTailwind(t: Typography): string {
-  const parts = [tailwindFamily(t.family, t.familyRaw), `text-[${t.size}]`, WEIGHT_CLASS[t.weightNum] ?? `font-[${t.weight}]`];
+  const parts = [
+    tailwindFamily(t.family, t.familyRaw),
+    `text-[${t.size}]`,
+    WEIGHT_CLASS[t.weightNum] ?? `font-[${t.weight}]`,
+  ];
   parts.push(t.lineHeightRaw === 'normal' ? 'leading-normal' : `leading-[${t.lineHeightRaw}]`);
   if (t.letterSpacing !== 'normal') parts.push(`tracking-[${t.letterSpacing}]`);
   if (t.style === 'italic' || t.style === 'oblique') parts.push('italic');
@@ -515,7 +599,7 @@ function buildOutput(t: Typography, fmt: Format): string {
   return buildCss(t);
 }
 
-/* ---------------------------------------------------------------- UI --- */
+/* ------------------------------------------------------------------ UI --- */
 function setText(selector: string, text: string): void {
   const node = shadow?.querySelector<HTMLElement>(selector);
   if (node) node.textContent = text;
@@ -525,34 +609,59 @@ function formatLabel(fmt: Format): string {
   return fmt === 'css' ? 'CSS' : fmt === 'tailwind' ? 'Tailwind' : 'JS';
 }
 
+function renderSpecimen(t: Typography): void {
+  const text = shadow?.querySelector<HTMLElement>('.tl-specimen-text');
+  if (!text) return;
+  text.style.fontFamily = t.familyRaw;
+  text.style.fontSize = `${Math.min(t.sizeNum || 16, SPECIMEN_MAX)}px`;
+  text.style.fontWeight = t.weight;
+  text.style.fontStyle = t.style;
+  text.style.letterSpacing = t.letterSpacing;
+  text.style.textTransform = t.textTransform;
+  text.style.color = t.color;
+  text.style.background = t.bg;
+  text.title = `${t.family} at ${t.size}${t.sizeNum > SPECIMEN_MAX ? ' (preview scaled to fit)' : ''}`;
+}
+
 function render(t: Typography): void {
-  const swatch = shadow?.querySelector<HTMLElement>('.tl-swatch');
-  if (swatch) swatch.style.background = t.color;
-
-  const meta = [t.tag, t.size];
-  if (t.style !== 'normal') meta.push(t.style);
-  if (t.textTransform !== 'none') meta.push(t.textTransform);
-
+  setText('.tl-tag', t.tag);
   setText('.tl-family', t.family);
-  setText('.tl-meta', meta.join(' · '));
   setText('[data-k="size"]', t.size);
-  setText('[data-k="weight"]', t.weightName);
   setText('[data-k="line"]', t.lineHeight);
   setText('[data-k="tracking"]', t.letterSpacing === 'normal' ? 'normal' : t.letterSpacing);
   setText('[data-k="color"]', t.color);
+
+  const metaParts = [t.weightName];
+  if (t.style !== 'normal') metaParts.push(t.style);
+  if (t.textTransform !== 'none') metaParts.push(t.textTransform);
+  setText('.tl-meta', metaParts.join(' · '));
+
+  const swatch = shadow?.querySelector<HTMLElement>('.tl-swatch');
+  if (swatch) {
+    swatch.style.background = t.color;
+    swatch.title = t.color;
+  }
 
   const badge = shadow?.querySelector<HTMLElement>('[data-k="contrast"]');
   if (badge) {
     badge.textContent = `${t.contrastLevel} · ${t.contrastRatio}`;
     badge.dataset.tone = t.contrastTone;
+    badge.title = `WCAG contrast ${t.contrastRatio}`;
   }
+
+  const meter = shadow?.querySelector<HTMLElement>('.tl-meter');
+  const fill = meter?.querySelector<HTMLElement>('i');
+  if (meter && fill) {
+    meter.dataset.tone = t.contrastTone;
+    fill.style.width = `${clamp((t.contrastRatioNum / 7) * 100, 4, 100).toFixed(1)}%`;
+  }
+
+  renderSpecimen(t);
 
   const familyEl = shadow?.querySelector<HTMLElement>('.tl-family');
   if (familyEl) familyEl.title = t.familyRaw;
-  const weightEl = shadow?.querySelector<HTMLElement>('[data-k="weight"]');
-  if (weightEl) weightEl.title = `${t.weight} · ${t.style}`;
-  const colorEl = shadow?.querySelector<HTMLElement>('[data-k="color"]');
-  if (colorEl) colorEl.title = t.color;
+  const metaEl = shadow?.querySelector<HTMLElement>('.tl-meta');
+  if (metaEl) metaEl.title = `${t.weightName} (${t.weight}) · ${t.style}`;
 }
 
 function applyFormatUI(): void {
@@ -575,8 +684,8 @@ function applyPinUI(): void {
     const label = btn.querySelector<HTMLElement>('.tl-pin-label');
     if (label) label.textContent = pinned ? 'Pinned' : 'Pin';
   }
-  const dot = shadow.querySelector<HTMLElement>('.tl-pin-dot');
-  if (dot) dot.hidden = !pinned;
+  const state = shadow.querySelector<HTMLElement>('.tl-state');
+  if (state) state.classList.toggle('is-on', pinned);
 }
 
 function position(rect: DOMRect): void {
@@ -693,6 +802,14 @@ function onPanelClick(event: MouseEvent): void {
   if (button.dataset.act === 'copy') copyCurrent();
 }
 
+const MARK_SVG = `
+  <svg class="tl-mark" viewBox="0 0 48 48" aria-hidden="true">
+    <rect width="48" height="48" rx="10.8" fill="#111114"/>
+    <rect x="4.8" y="16.08" width="38.4" height="3.6" fill="#ff6a3d"/>
+    <rect x="21.12" y="16.08" width="5.76" height="19.2" fill="#f5f2ec"/>
+    <circle cx="24" cy="25.68" r="12.72" fill="none" stroke="#f5f2ec" stroke-width="4.08"/>
+  </svg>`;
+
 function ensureUI(): void {
   if (ready || !document.documentElement) return;
 
@@ -704,42 +821,62 @@ function ensureUI(): void {
   shadow.innerHTML = `
     <div class="tl-highlight"></div>
     <div class="tl-panel" role="dialog" aria-label="TypeLens inspector">
+      <div class="tl-top">
+        ${MARK_SVG}
+        <span class="tl-word">TypeLens</span>
+        <span class="tl-tag">—</span>
+        <span class="tl-spacer"></span>
+        <span class="tl-state"><i class="tl-dot"></i>Pinned</span>
+        <span class="tl-esc">Esc</span>
+      </div>
+
       <div class="tl-head">
-        <span class="tl-swatch" aria-hidden="true"></span>
         <div class="tl-title">
           <span class="tl-family">—</span>
           <span class="tl-meta">—</span>
         </div>
-        <span class="tl-pin-dot" hidden aria-label="Pinned"></span>
+        <span class="tl-swatch" aria-hidden="true"></span>
       </div>
-      <div class="tl-grid">
-        <div class="tl-cell"><span class="tl-k">Size</span><span class="tl-v" data-k="size">—</span></div>
-        <div class="tl-cell"><span class="tl-k">Weight</span><span class="tl-v" data-k="weight">—</span></div>
-        <div class="tl-cell"><span class="tl-k">Line height</span><span class="tl-v" data-k="line">—</span></div>
-        <div class="tl-cell"><span class="tl-k">Tracking</span><span class="tl-v" data-k="tracking">—</span></div>
-        <div class="tl-cell"><span class="tl-k">Color</span><span class="tl-v tl-mono" data-k="color">—</span></div>
-        <div class="tl-cell"><span class="tl-k">Contrast</span><span class="tl-v"><span class="tl-badge" data-k="contrast" data-tone="pass">—</span></span></div>
+
+      <div class="tl-specimen" aria-hidden="true">
+        <span class="tl-specimen-text">Hamburgefonstiv</span>
       </div>
-      <div class="tl-formats" role="tablist" aria-label="Copy format">
-        <button class="tl-seg is-active" data-format="css" type="button" role="tab" aria-selected="true">CSS</button>
-        <button class="tl-seg" data-format="tailwind" type="button" role="tab" aria-selected="false">Tailwind</button>
-        <button class="tl-seg" data-format="js" type="button" role="tab" aria-selected="false">JS</button>
+
+      <dl class="tl-rows">
+        <div class="tl-row"><dt>Size</dt><dd data-k="size">—</dd></div>
+        <div class="tl-row"><dt>Line height</dt><dd data-k="line">—</dd></div>
+        <div class="tl-row"><dt>Tracking</dt><dd data-k="tracking">—</dd></div>
+        <div class="tl-row"><dt>Colour</dt><dd class="tl-mono" data-k="color">—</dd></div>
+        <div class="tl-row">
+          <dt>Contrast</dt>
+          <dd class="tl-contrast-dd">
+            <span class="tl-badge" data-k="contrast" data-tone="pass">—</span>
+            <span class="tl-meter" data-tone="pass" aria-hidden="true"><i></i></span>
+          </dd>
+        </div>
+      </dl>
+
+      <div class="tl-foot">
+        <div class="tl-formats" role="tablist" aria-label="Copy format">
+          <button class="tl-seg is-active" data-format="css" type="button" role="tab" aria-selected="true" title="CSS properties">CSS</button>
+          <button class="tl-seg" data-format="tailwind" type="button" role="tab" aria-selected="false" title="Tailwind utilities">TW</button>
+          <button class="tl-seg" data-format="js" type="button" role="tab" aria-selected="false" title="JS style object">JS</button>
+        </div>
+        <div class="tl-actions">
+          <button class="tl-copy" data-act="copy" type="button">
+            <span class="tl-copy-label">Copy CSS</span>
+          </button>
+          <button class="tl-pin" data-act="pin" type="button" aria-pressed="false" title="Pin selection (F)">
+            <svg class="tl-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            <span class="tl-pin-label">Pin</span>
+          </button>
+        </div>
       </div>
-      <div class="tl-actions">
-        <button class="tl-btn tl-btn-primary" data-act="copy" type="button">
-          <svg class="tl-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          <span class="tl-copy-label">Copy CSS</span>
-        </button>
-        <button class="tl-btn tl-btn-ghost" data-act="pin" type="button" aria-pressed="false">
-          <svg class="tl-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
-          <span class="tl-pin-label">Pin</span>
-        </button>
-      </div>
+
       <div class="tl-hints">
-        <span><kbd>Esc</kbd> exit</span>
+        <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> format</span>
         <span><kbd>F</kbd> pin</span>
         <span><kbd>C</kbd> copy</span>
-        <span><kbd>1-3</kbd> format</span>
       </div>
     </div>
     <div class="tl-toast" role="status" aria-live="polite"></div>
@@ -767,7 +904,7 @@ function ensureUI(): void {
   applyPinUI();
 }
 
-/* ----------------------------------------------------------- listeners --- */
+/* ------------------------------------------------------------ listeners --- */
 function onMove(event: MouseEvent): void {
   if (!enabled || pinned) return;
   const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
