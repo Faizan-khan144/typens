@@ -4,8 +4,8 @@
   "private": true,
   "description": "TypeLens — hover any text to inspect its typography, check WCAG contrast, and copy it as CSS, Tailwind or JS. A zero-runtime-dependency Manifest V3 extension in TypeScript.",
   "scripts": {
-    "icons": "node scripts/make-icons.js",
-    "prebuild": "node scripts/make-icons.js",
+    "icons": "node scripts/make-icons.mjs",
+    "prebuild": "node scripts/make-icons.mjs",
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
