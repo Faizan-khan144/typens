@@ -20,10 +20,27 @@ export const COLORS = {
 /** Unit-space geometry (multiply by the icon size for pixels). */
 export const MARK = {
   tileRadius: 0.225,
-  crossbar: { x0: 0.1, y0: 0.335, x1: 0.9, y1: 0.41 },
-  stem: { x0: 0.44, y0: 0.335, x1: 0.56, y1: 0.735 },
-  ring: { cx: 0.5, cy: 0.535, r: 0.265, stroke: 0.085 },
+  crossbar: { x0: 0.12, y0: 0.33, x1: 0.88, y1: 0.415 },
+  stem: { x0: 0.435, y0: 0.33, x1: 0.565, y1: 0.735 },
+  // The ring is open at the lower right: an aperture, not a closed "0".
+  ring: { cx: 0.5, cy: 0.535, r: 0.265, stroke: 0.075, gapCenter: 45, gapHalf: 25 },
 };
+
+/** Ring as an SVG path with the aperture gap left open. */
+export function ringPath(size) {
+  const { cx, cy, r, gapCenter, gapHalf } = MARK.ring;
+  const point = (deg) => {
+    const rad = (deg * Math.PI) / 180;
+    return [cx * size + r * size * Math.cos(rad), cy * size + r * size * Math.sin(rad)];
+  };
+  const [x1, y1] = point(gapCenter + gapHalf);
+  const [x2, y2] = point(gapCenter - gapHalf + 360);
+  const f = (n) => Number(n.toFixed(2));
+  return {
+    d: `M${f(x1)} ${f(y1)}A${f(r * size)} ${f(r * size)} 0 1 1 ${f(x2)} ${f(y2)}`,
+    strokeWidth: f(MARK.ring.stroke * size),
+  };
+}
 
 function insideRoundedRect(x, y, radius, inset = 0) {
   const qx = Math.abs(x - 0.5) - (0.5 - radius - inset);
@@ -51,30 +68,33 @@ export function markColorAt(x, y) {
   const dx = x - ring.cx;
   const dy = y - ring.cy;
   const d = Math.hypot(dx, dy);
-  if (d >= ring.r - ring.stroke / 2 && d <= ring.r + ring.stroke / 2) {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const diff = ((angle - ring.gapCenter + 540) % 360) - 180;
+  const inGap = Math.abs(diff) < ring.gapHalf;
+  if (!inGap && d >= ring.r - ring.stroke / 2 && d <= ring.r + ring.stroke / 2) {
     return COLORS.ink;
   }
 
   return COLORS.tile;
 }
 
-/** SVG source for the mark, on a 48×48 grid (2 decimals is plenty). */
+/** SVG source for the mark, on a fixed 48×48 grid, scaled by width/height. */
 export function markSvg(size = 48, label = null) {
-  const k = size / 48;
-  const n = (value) => Number((value * k).toFixed(2));
-  const { crossbar, stem, ring, tileRadius } = MARK;
-  const radius = 48 * tileRadius;
+  const f = (value) => Number(value.toFixed(2));
+  const { crossbar, stem, tileRadius } = MARK;
+  const grid = 48;
+  const arc = ringPath(grid);
 
   const a11y = label
     ? ` role="img" aria-label="${label}"`
     : ' aria-hidden="true"';
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"${a11y}>`,
-    `  <rect width="${size}" height="${size}" rx="${n(radius)}" fill="${COLORS.tile}"/>`,
-    `  <rect x="${n(crossbar.x0 * size)}" y="${n(crossbar.y0 * size)}" width="${n((crossbar.x1 - crossbar.x0) * size)}" height="${n((crossbar.y1 - crossbar.y0) * size)}" fill="${COLORS.accent}"/>`,
-    `  <rect x="${n(stem.x0 * size)}" y="${n(stem.y0 * size)}" width="${n((stem.x1 - stem.x0) * size)}" height="${n((stem.y1 - stem.y0) * size)}" fill="${COLORS.ink}"/>`,
-    `  <circle cx="${n(ring.cx * size)}" cy="${n(ring.cy * size)}" r="${n(ring.r * size)}" fill="none" stroke="${COLORS.ink}" stroke-width="${n(ring.stroke * size)}"/>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${grid} ${grid}" width="${size}" height="${size}"${a11y}>`,
+    `  <rect width="${grid}" height="${grid}" rx="${f(grid * tileRadius)}" fill="${COLORS.tile}"/>`,
+    `  <rect x="${f(crossbar.x0 * grid)}" y="${f(crossbar.y0 * grid)}" width="${f((crossbar.x1 - crossbar.x0) * grid)}" height="${f((crossbar.y1 - crossbar.y0) * grid)}" fill="${COLORS.accent}"/>`,
+    `  <rect x="${f(stem.x0 * grid)}" y="${f(stem.y0 * grid)}" width="${f((stem.x1 - stem.x0) * grid)}" height="${f((stem.y1 - stem.y0) * grid)}" fill="${COLORS.ink}"/>`,
+    `  <path d="${arc.d}" fill="none" stroke="${COLORS.ink}" stroke-width="${arc.strokeWidth}" stroke-linecap="round"/>`,
     '</svg>',
   ].join('\n');
 }

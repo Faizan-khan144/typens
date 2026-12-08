@@ -66,7 +66,7 @@ const CSS_TEXT = `
   height: 0;
   border: 1.5px solid var(--accent);
   border-radius: 2px;
-  background: rgba(255, 106, 61, 0.07);
+  background: rgba(255, 106, 61, 0.05);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.1s linear;
@@ -171,14 +171,14 @@ const CSS_TEXT = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tl-swatch {
-  width: 16px;
-  height: 16px;
+.tl-chip {
+  width: 9px;
+  height: 9px;
   flex: none;
-  margin-top: 3px;
-  border-radius: 3px;
+  border-radius: 2px;
   box-shadow: inset 0 0 0 1px var(--rule-2);
 }
+.tl-color-dd { display: flex; align-items: center; gap: 7px; }
 
 /* live specimen */
 .tl-specimen { padding: 0 12px; }
@@ -636,10 +636,10 @@ function render(t: Typography): void {
   if (t.textTransform !== 'none') metaParts.push(t.textTransform);
   setText('.tl-meta', metaParts.join(' · '));
 
-  const swatch = shadow?.querySelector<HTMLElement>('.tl-swatch');
-  if (swatch) {
-    swatch.style.background = t.color;
-    swatch.title = t.color;
+  const chip = shadow?.querySelector<HTMLElement>('.tl-chip');
+  if (chip) {
+    chip.style.background = t.color;
+    chip.title = t.color;
   }
 
   const badge = shadow?.querySelector<HTMLElement>('[data-k="contrast"]');
@@ -805,9 +805,9 @@ function onPanelClick(event: MouseEvent): void {
 const MARK_SVG = `
   <svg class="tl-mark" viewBox="0 0 48 48" aria-hidden="true">
     <rect width="48" height="48" rx="10.8" fill="#111114"/>
-    <rect x="4.8" y="16.08" width="38.4" height="3.6" fill="#ff6a3d"/>
-    <rect x="21.12" y="16.08" width="5.76" height="19.2" fill="#f5f2ec"/>
-    <circle cx="24" cy="25.68" r="12.72" fill="none" stroke="#f5f2ec" stroke-width="4.08"/>
+    <rect x="5.76" y="15.84" width="36.48" height="4.08" fill="#ff6a3d"/>
+    <rect x="20.88" y="15.84" width="6.24" height="19.44" fill="#f5f2ec"/>
+    <path d="M28.35 37.63A12.72 12.72 0 1 1 35.95 30.03" fill="none" stroke="#f5f2ec" stroke-width="3.6" stroke-linecap="round"/>
   </svg>`;
 
 function ensureUI(): void {
@@ -835,7 +835,6 @@ function ensureUI(): void {
           <span class="tl-family">—</span>
           <span class="tl-meta">—</span>
         </div>
-        <span class="tl-swatch" aria-hidden="true"></span>
       </div>
 
       <div class="tl-specimen" aria-hidden="true">
@@ -846,7 +845,7 @@ function ensureUI(): void {
         <div class="tl-row"><dt>Size</dt><dd data-k="size">—</dd></div>
         <div class="tl-row"><dt>Line height</dt><dd data-k="line">—</dd></div>
         <div class="tl-row"><dt>Tracking</dt><dd data-k="tracking">—</dd></div>
-        <div class="tl-row"><dt>Colour</dt><dd class="tl-mono" data-k="color">—</dd></div>
+        <div class="tl-row"><dt>Colour</dt><dd class="tl-mono tl-color-dd"><span class="tl-chip"></span><span data-k="color">—</span></dd></div>
         <div class="tl-row">
           <dt>Contrast</dt>
           <dd class="tl-contrast-dd">
@@ -859,7 +858,7 @@ function ensureUI(): void {
       <div class="tl-foot">
         <div class="tl-formats" role="tablist" aria-label="Copy format">
           <button class="tl-seg is-active" data-format="css" type="button" role="tab" aria-selected="true" title="CSS properties">CSS</button>
-          <button class="tl-seg" data-format="tailwind" type="button" role="tab" aria-selected="false" title="Tailwind utilities">TW</button>
+          <button class="tl-seg" data-format="tailwind" type="button" role="tab" aria-selected="false" title="Tailwind utilities">Tailwind</button>
           <button class="tl-seg" data-format="js" type="button" role="tab" aria-selected="false" title="JS style object">JS</button>
         </div>
         <div class="tl-actions">
