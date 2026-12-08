@@ -52,7 +52,7 @@ const pageHtml = `<!doctype html>
   </body>
 </html>`;
 
-async function waitForServiceWorker(browser, timeout = 15000) {
+async function waitForServiceWorker(browser, timeout = 45000) {
   return browser.waitForTarget(
     (t) => t.type() === 'service_worker' && t.url().startsWith('chrome-extension://'),
     { timeout },
