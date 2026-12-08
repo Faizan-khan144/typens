@@ -2,6 +2,33 @@
 
 All notable changes to TypeLens are documented here.
 
+## [3.0.0] — 2026-12-07
+
+### Added
+- **Live type specimen** inside the panel: `Hamburgefonstiv` rendered in the
+  inspected family, size, weight, tracking, transform and colour, on the
+  element's real background.
+- **Contrast meter** with a filled bar against the WCAG 7:1 ceiling, alongside
+  the existing AAA / AA / AA Large / Fail grade.
+- **New brand mark** — an aperture ring with a typographic baseline rule —
+  defined once in `scripts/logo.mjs` and rendered to every icon size plus
+  `assets/logo.svg`.
+- Popup copy-format descriptions and a sharper switch.
+
+### Changed
+- The whole interface moved to the **specimen** design language: warm ink
+  surfaces, hairline rules, monospace numerals and a single vermilion accent.
+  Gradients, glass blur and glow shadows were removed.
+- Panel restructured as a document: top bar, name block, specimen, metric
+  rows, actions, shortcut hints.
+- Icons are now rasterised from shared geometry, replacing the old gradient
+  tile and white `T`.
+- E2E suite extended to **31 checks** (specimen colours, background, meter,
+  popup descriptions).
+
+### Removed
+- The v2 gradient/glass panel styling and the old icon generator.
+
 ## [2.0.0] — 2026-12-07
 
 ### Added
