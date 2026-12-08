@@ -1,6 +1,6 @@
 {
   "name": "typens",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "TypeLens — hover any text to inspect its typography, check WCAG contrast, and copy it as CSS, Tailwind or JS. A zero-runtime-dependency Manifest V3 extension in TypeScript.",
   "scripts": {
